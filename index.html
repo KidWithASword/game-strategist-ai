@@ -38,6 +38,27 @@ Next match: Q42 with 1111 and 2222 vs 3333, 4444, 5555.
 3333 is a strong defender. 4444 climbs every match."></textarea>
     </details>
 
+    <details id="dataBox">
+      <summary>Live data (The Blue Alliance + Match13)</summary>
+      <p class="hint">With a key here, the AI looks up your event, next match, partners, opponents, ranks and stats by itself. Ask things like "who are we with next match?"</p>
+      <label>Our team number
+        <input id="teamNum" type="number" inputmode="numeric" placeholder="341">
+      </label>
+      <label>The Blue Alliance key <a href="https://www.thebluealliance.com/account" target="_blank" rel="noopener">get one</a>
+        <input id="tbaKey" type="password" autocomplete="off" placeholder="Paste your TBA read key">
+      </label>
+      <label>Match13 key (optional) <a href="https://www.match13.com/account" target="_blank" rel="noopener">get one</a>
+        <input id="m13Key" type="password" autocomplete="off" placeholder="Leave empty if your relay holds the key">
+      </label>
+      <label>Match13 relay URL (needed on phones)
+        <input id="m13Relay" type="url" autocomplete="off" placeholder="https://match13-relay.yourname.workers.dev">
+      </label>
+      <label>Event override (optional, for practice)
+        <input id="eventOverride" autocomplete="off" placeholder="e.g. 2026mrcmp; empty = automatic">
+      </label>
+      <p id="m13Status" class="hint"></p>
+    </details>
+
     <details id="settingsBox">
       <summary>Settings</summary>
       <label>AI provider
@@ -79,6 +100,7 @@ Next match: Q42 with 1111 and 2222 vs 3333, 4444, 5555.
     </details>
   </main>
 
+  <script src="data.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

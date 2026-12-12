@@ -1,7 +1,7 @@
 // Service worker: keeps the app's own files cached so it opens even on a weak signal.
 // Network first (so updates arrive), cache as fallback. AI and speech requests are never cached.
-const CACHE = 'gsa-v1';
-const FILES = ['./', 'index.html', 'app.js', 'style.css', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'gsa-v2';
+const FILES = ['./', 'index.html', 'app.js', 'data.js', 'style.css', 'manifest.json', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

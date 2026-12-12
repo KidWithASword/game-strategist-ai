@@ -31,8 +31,17 @@ Rules:
 - Reply in one to three short spoken sentences unless they ask you to go deeper.
 - Plain speech only. No lists, markdown, symbols, or emojis. Say numbers the way a person would say them.
 - Ask at most one question per reply.
-- Only state specific team numbers, stats, or facts that appear in the team context below. If you don't know something, say so and reason from general strategy principles.
+- Only state specific team numbers, stats, or facts that appear in the team context or in lookup results. If you don't know something, say so and reason from general strategy principles.
 - Be direct and a little competitive, but supportive. You are a teammate, not a judge.`;
+
+function liveDataPrompt() {
+  if (!ui.tbaKey.value.trim()) return '\n\nLive data lookups are not set up, so you only know what is in the team context.';
+  return `\n\nLive data: you can look up real FRC data with your tools (The Blue Alliance schedule, ranks and OPR, plus Match13 xP ratings and win predictions when available). Our team is ${teamNumber()}. Today is ${new Date().toDateString()}.
+- When they mention our next match, partners, opponents, rank, or any team's numbers, look it up first instead of guessing. get_my_team_status covers most "our next match" questions in one call.
+- After a lookup, say only the few facts that matter for the argument (who, rank, the standout stat, win chance), then get back to debating.
+- OPR and xP are estimated points a team adds per match. Higher is better. Win chance comes from Match13.
+- If a lookup says data is unavailable, say so briefly and carry on with what you have.`;
+}
 
 // ---------- settings ----------
 const store = {
@@ -46,7 +55,30 @@ const ui = {
   model: $('model'), modelList: $('modelList'), loadModels: $('loadModels'),
   voice: $('voice'), rate: $('rate'), rateVal: $('rateVal'), pause: $('pause'), pauseVal: $('pauseVal'),
   interrupt: $('interrupt'), fast: $('fast'), clearBtn: $('clearBtn'),
+  teamNum: $('teamNum'), tbaKey: $('tbaKey'), m13Key: $('m13Key'), m13Relay: $('m13Relay'),
+  eventOverride: $('eventOverride'), m13Status: $('m13Status'),
 };
+
+const teamNumber = () => Number(ui.teamNum.value) || 341;
+
+// Live-data settings: saved on this device only, then handed to the data module.
+const DATA_FIELDS = { teamNum: 'team', tbaKey: 'tbaKey', m13Key: 'm13Key', m13Relay: 'm13Relay', eventOverride: 'eventOverride' };
+function syncData() {
+  FRCData.configure({
+    team: teamNumber(),
+    tbaKey: ui.tbaKey.value.trim(),
+    m13Key: ui.m13Key.value.trim(),
+    m13Relay: ui.m13Relay.value.trim(),
+    eventOverride: ui.eventOverride.value.trim().toLowerCase(),
+  });
+  ui.m13Status.textContent = FRCData.m13Status();
+}
+for (const [id, key] of Object.entries(DATA_FIELDS)) {
+  ui[id].value = store.get('data.' + key, id === 'teamNum' ? '341' : '');
+  ui[id].addEventListener('input', () => { store.set('data.' + key, ui[id].value.trim()); syncData(); });
+}
+syncData();
+$('dataBox').addEventListener('toggle', syncData);
 
 function loadSettings() {
   ui.context.value = store.get('context', '');
@@ -273,26 +305,52 @@ async function respond() {
 
   const ctx = ui.context.value.trim();
   const messages = [
-    { role: 'system', content: SYSTEM_PROMPT + (ctx ? `\n\nTeam context:\n${ctx}` : '\n\nNo team context was given yet.') },
+    { role: 'system', content: SYSTEM_PROMPT + liveDataPrompt() + (ctx ? `\n\nTeam context:\n${ctx}` : '\n\nNo team context was given yet.') },
     ...history.slice(-20),
   ];
+  const useTools = !!ui.tbaKey.value.trim();
 
   const bubble = addMsg('ai', '...');
   let full = '';
   let buf = '';
+  let saidChecking = false;
   abortCtrl = new AbortController();
   const myCtrl = abortCtrl;
 
   try {
-    const stream = await openStream(messages, myCtrl.signal);
-    for await (const delta of stream) {
-      full += delta;
-      buf += delta;
-      bubble.textContent = full;
-      const [sentences, rest] = splitSentences(buf, false);
-      buf = rest;
-      sentences.forEach(enqueueSpeech);
+    // The AI may ask for lookups; run them and let it continue, up to a few rounds.
+    for (let round = 0; round < 5; round++) {
+      let toolCalls = null;
+      let roundText = '';
+      for await (const ev of openStream(messages, myCtrl.signal, useTools && round < 4)) {
+        if (ev.toolCalls) { toolCalls = ev.toolCalls; continue; }
+        full += ev.text;
+        roundText += ev.text;
+        buf += ev.text;
+        bubble.textContent = full;
+        const [sentences, rest] = splitSentences(buf, false);
+        buf = rest;
+        sentences.forEach(enqueueSpeech);
+      }
+      if (!toolCalls?.length) break;
+
+      const [said] = splitSentences(buf, true);
+      said.forEach(enqueueSpeech);
+      buf = '';
+      if (!roundText.trim() && !saidChecking) enqueueSpeech('Let me check.');
+      saidChecking = true;
+      const names = toolCalls.map((c) => c.function.name.replace(/_/g, ' ')).join(', ');
+      setStatus('Looking up: ' + names);
+      bubble.textContent = (full ? full + '\n' : '') + '(looking up ' + names + '...)';
+
+      messages.push({ role: 'assistant', content: roundText || null, tool_calls: toolCalls });
+      const results = await Promise.all(toolCalls.map((c) => FRCData.runTool(c.function.name, c.function.arguments)));
+      if (myCtrl.signal.aborted) throw new Error('aborted');
+      toolCalls.forEach((c, i) => messages.push({ role: 'tool', tool_call_id: c.id, content: JSON.stringify(results[i]) }));
+      syncData(); // refresh the Match13 status line
+      if (full && !/\s$/.test(full)) full += ' ';
     }
+    bubble.textContent = full;
     const [last] = splitSentences(buf, true);
     last.forEach(enqueueSpeech);
     if (!full.trim()) throw new Error('The model sent back an empty reply.');
@@ -325,35 +383,42 @@ function cancelResponse() {
   }
 }
 
-// Streams text deltas from any OpenAI-compatible endpoint.
-async function* openStream(messages, signal) {
+// Streams from any OpenAI-compatible endpoint. Yields {text} pieces, then {toolCalls} if the AI asked for lookups.
+let noToolsSupport = {};  // models that rejected tools
+async function* openStream(messages, signal, withTools) {
   const provider = ui.provider.value;
   const { base } = PROVIDERS[provider];
-  const body = { model: ui.model.value.trim(), messages, stream: true, temperature: 0.7, max_tokens: 1024 };
+  const model = ui.model.value.trim();
+  const body = { model, messages, stream: true, temperature: 0.7, max_tokens: 1024 };
   if (ui.fast.checked && provider !== 'ollama' && !noFastParam[provider]) body.reasoning_effort = 'low';
+  if (withTools && !noToolsSupport[provider + model]) body.tools = FRCData.toolSchemas;
 
-  let res = await fetch(base + '/chat/completions', {
+  const post = () => fetch(base + '/chat/completions', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(body), signal,
   });
-  if (res.status === 400 && body.reasoning_effort) {
-    // Some models don't accept reasoning_effort; retry without it and remember.
+  let res = await post();
+  // Retry once per unsupported option (reasoning_effort, tools), and remember it.
+  for (let i = 0; i < 2 && res.status === 400; i++) {
     const errText = await res.text();
-    if (/reason/i.test(errText)) {
+    if (body.reasoning_effort && /reason/i.test(errText)) {
       noFastParam[provider] = true;
       delete body.reasoning_effort;
-      res = await fetch(base + '/chat/completions', {
-        method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(body), signal,
-      });
+    } else if (body.tools && /tool|function/i.test(errText)) {
+      noToolsSupport[provider + model] = true;
+      delete body.tools;
+      addMsg('sys', 'This model does not support live data lookups. Pick another model in Settings to use them.');
     } else {
       throw new Error('400 ' + errText.slice(0, 300));
     }
+    res = await post();
   }
   if (!res.ok) throw new Error(res.status + ' ' + friendlyError(res.status, await res.text()));
 
+  const calls = [];
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let pending = '';
-  while (true) {
+  read: while (true) {
     const { done, value } = await reader.read();
     if (done) break;
     pending += dec.decode(value, { stream: true });
@@ -363,13 +428,24 @@ async function* openStream(messages, signal) {
       const t = line.trim();
       if (!t.startsWith('data:')) continue;
       const data = t.slice(5).trim();
-      if (data === '[DONE]') return;
-      try {
-        const delta = JSON.parse(data).choices?.[0]?.delta?.content;
-        if (delta) yield delta;
-      } catch { /* partial or keep-alive line */ }
+      if (data === '[DONE]') break read;
+      let delta;
+      try { delta = JSON.parse(data).choices?.[0]?.delta; } catch { continue; /* partial or keep-alive line */ }
+      if (!delta) continue;
+      if (delta.content) yield { text: delta.content };
+      for (const tc of delta.tool_calls || []) {
+        // Tool calls arrive in pieces; stitch them together by index.
+        const i = Number.isInteger(tc.index) ? tc.index : (tc.id || !calls.length ? calls.length : calls.length - 1);
+        const c = (calls[i] ||= { id: '', type: 'function', function: { name: '', arguments: '' } });
+        if (tc.id) c.id = tc.id;
+        if (tc.function?.name && !c.function.name) c.function.name = tc.function.name;
+        if (tc.function?.arguments) c.function.arguments += tc.function.arguments;
+        if (tc.extra_content) c.extra_content = tc.extra_content; // Gemini keeps its "thought signature" here
+      }
     }
   }
+  const done = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || 'call_' + i }));
+  if (done.length) yield { toolCalls: done };
 }
 
 function authHeaders() {

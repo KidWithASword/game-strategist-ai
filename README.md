@@ -26,6 +26,15 @@ A hands-free voice debate partner for FRC strategy. Tap once to start, then just
 
 Your key and notes are saved only in this browser (localStorage). They are sent only to the AI provider you picked.
 
+## Live data (The Blue Alliance + Match13)
+
+Open **Live data** in the app and enter your team number and a TBA read key (https://www.thebluealliance.com/account). The AI can then look things up during the conversation by itself: your current or most recent event, rank and record, next match with partners and opponents, OPR, Match13 xP/EPA, win predictions, rankings, any team's schedule, and upcoming events. Try "who are we with next match?" or "how good is 2539?".
+
+- **The Blue Alliance** works everywhere, including on your phone.
+- **Match13** (optional) doesn't allow web pages to call it directly, so it goes through a relay. On a laptop, `node server.js` is the relay. On a phone, deploy the free relay in [relay/](relay/README.md) and paste its address into **Match13 relay URL**.
+- Match13 allows 60 requests a minute, 1,000 an hour and 30,000 a week. The app caches results for 2 minutes and reads Match13's own counters. When any limit is about used up, it pauses Match13 and keeps going on TBA data alone.
+- **Event override** lets you practice on a past event, e.g. `2026mrcmp`.
+
 ## Tips
 
 - **Headphones mode** (in Settings): lets you talk over the AI to cut it off. Leave it off when using laptop speakers, or the AI will hear itself.
