@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Game Strategist AI</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="theme-color" content="#0f1216">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Strategist">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+</head>
+<body>
+  <header>
+    <h1>Game Strategist AI</h1>
+    <p class="sub">Hands-free FRC strategy debate partner</p>
+  </header>
+
+  <main>
+    <button id="talkBtn" class="talk off" aria-pressed="false">
+      <span class="ring"></span>
+      <span id="talkLabel">Tap to start</span>
+    </button>
+    <p id="status" class="status">Off</p>
+    <p id="interim" class="interim"></p>
+
+    <section id="log" class="log" aria-live="polite"></section>
+
+    <details id="contextBox" open>
+      <summary>Strategy context</summary>
+      <p class="hint">What the AI should know: your team, robot abilities, the game, scouting notes on opponents and partners. It will only cite stats that are written here.</p>
+      <textarea id="context" rows="7" placeholder="Example:
+We are team 0000. Our robot scores fast in the low goal, can't climb.
+Next match: Q42 with 1111 and 2222 vs 3333, 4444, 5555.
+3333 is a strong defender. 4444 climbs every match."></textarea>
+    </details>
+
+    <details id="settingsBox">
+      <summary>Settings</summary>
+      <label>AI provider
+        <select id="provider">
+          <option value="gemini">Google Gemini (free tier)</option>
+          <option value="groq">Groq (free tier, very fast)</option>
+          <option value="ollama">Ollama on this computer (offline)</option>
+        </select>
+      </label>
+      <label>API key <a id="keyLink" href="#" target="_blank" rel="noopener">get a free key</a>
+        <input id="apiKey" type="password" autocomplete="off" placeholder="Paste your key here">
+      </label>
+      <label>Model
+        <span class="row">
+          <input id="model" list="modelList" autocomplete="off">
+          <button id="loadModels" type="button">List models</button>
+        </span>
+        <datalist id="modelList"></datalist>
+      </label>
+      <label>Voice
+        <select id="voice"></select>
+      </label>
+      <label>Speaking speed <span id="rateVal"></span>
+        <input id="rate" type="range" min="0.8" max="1.6" step="0.05">
+      </label>
+      <label>Pause before it answers <span id="pauseVal"></span>
+        <input id="pause" type="range" min="600" max="3000" step="100">
+      </label>
+      <label class="check">
+        <input id="interrupt" type="checkbox">
+        I'm wearing headphones (let me interrupt it mid-answer)
+      </label>
+      <label class="check">
+        <input id="fast" type="checkbox">
+        Fast replies (less "thinking" on models that support it)
+      </label>
+      <button id="clearBtn" type="button">Clear conversation</button>
+      <p class="hint">Voice commands: say <b>"new topic"</b> to reset the debate, or <b>"stop listening"</b> to turn it off.</p>
+    </details>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
